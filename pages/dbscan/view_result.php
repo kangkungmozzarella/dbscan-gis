@@ -1,5 +1,6 @@
-<?php 
-include '../layout/headers.php'; 
+<?php
+include '../../config/auth.php';
+include '../layout/headers.php';
 include '../layout/sidebars.php'; 
 include '../../config/koneksi.php';
 include 'pola_helper.php';

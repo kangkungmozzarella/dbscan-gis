@@ -1,5 +1,5 @@
 <?php
-session_start();
+include '../../config_user/auth.php';
 include '../../config/koneksi.php';
 
 // Cek apakah ada data history

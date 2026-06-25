@@ -1,4 +1,5 @@
 <?php
+include '../../config/auth.php';
 include '../../config/koneksi.php';
 
 // Tangkap input dari form

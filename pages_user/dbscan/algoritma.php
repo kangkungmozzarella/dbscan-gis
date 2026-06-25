@@ -1,5 +1,6 @@
-<?php 
-include '../layout/headers.php'; 
+<?php
+include '../../config_user/auth.php';
+include '../layout/headers.php';
 include '../layout/sidebars.php'; 
 include '../../config/koneksi.php';
 include 'pola_helper.php';
@@ -888,8 +889,8 @@ try {
                                         <span class="ms-2">Cluster Rendah</span>
                                     </div>
                                     <div class="d-flex align-items-center">
-                                        <div class="bg-secondary rounded-circle" style="width: 20px; height: 20px;"></div>
-                                        <span class="ms-2 text-white">Noise Points</span>
+                                        <div class="rounded-circle" style="width: 20px; height: 20px; background-color: gray;"></div>
+                                        <span class="ms-2">Noise Points</span>
                                     </div>
                                 </div>
                             </div>

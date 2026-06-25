@@ -1,3 +1,4 @@
+<?php include '../../config/auth.php'; ?>
 <?php include '../layout/headers.php'; ?>
 <?php include '../layout/sidebars.php'; ?>
 <?php include '../../config/koneksi.php'; ?>

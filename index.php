@@ -70,6 +70,7 @@
 </head>
 
 <body>
+  <script>localStorage.removeItem('dbscan_auth');</script>
   <!--  Body Wrapper -->
   <div class="page-wrapper" id="main-wrapper" data-layout="vertical" data-navbarbg="skin6" data-sidebartype="full"
     data-sidebar-position="fixed" data-header-position="fixed">

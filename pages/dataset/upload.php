@@ -1,5 +1,5 @@
 <?php
-session_start();
+include '../../config/auth.php';
 include '../../config/koneksi.php';
 
 // Check if form is submitted

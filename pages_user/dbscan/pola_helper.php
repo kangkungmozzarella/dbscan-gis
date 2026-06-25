@@ -52,11 +52,11 @@ function compute_pola_pulau($raw_data, $cluster_labels, $cluster_categories) {
 }
 
 function dominan_kategori_pulau($stat) {
-    $cats = ['tinggi' => $stat['tinggi'], 'sedang' => $stat['sedang'], 'rendah' => $stat['rendah']];
-    arsort($cats);
-    $top_key = array_key_first($cats);
-    if ($cats[$top_key] == 0) return null;
-    return $top_key;
+    $cats = ['tinggi' => $stat['tinggi'], 'sedang' => $stat['sedang'], 'rendah' => $stat['rendah'], 'noise' => $stat['noise']];
+    $max = max($cats);
+    if ($max == 0) return null;
+    $top = array_keys(array_filter($cats, fn($v) => $v === $max));
+    return count($top) > 1 ? 'campuran' : $top[0];
 }
 
 function deskripsi_kategori($kategori) {
@@ -64,13 +64,14 @@ function deskripsi_kategori($kategori) {
         'tinggi' => 'padat penduduk dan/atau pertumbuhan demografis yang dinamis',
         'sedang' => 'karakteristik demografis menengah, mendekati rata-rata nasional',
         'rendah' => 'kepadatan penduduk lebih jarang dan pertumbuhan yang relatif moderat',
+        'noise' => 'karakteristik demografis yang menyimpang dari pola provinsi lain di wilayah tersebut (outlier)',
     ];
-    return $deskripsi[$kategori] ?? 'pola yang tidak terklasifikasi (noise)';
+    return $deskripsi[$kategori] ?? 'pola yang tidak terklasifikasi';
 }
 
 function render_pola_pulau_section($raw_data, $cluster_labels, $cluster_categories, $tahun) {
     $islands = compute_pola_pulau($raw_data, $cluster_labels, $cluster_categories);
-    $color_map = ['tinggi' => 'danger', 'sedang' => 'warning', 'rendah' => 'success', 'noise' => 'secondary'];
+    $color_map = ['tinggi' => 'danger', 'sedang' => 'warning', 'rendah' => 'success', 'noise' => 'secondary', 'campuran' => 'dark'];
 
     $total_nasional = ['tinggi' => 0, 'sedang' => 0, 'rendah' => 0, 'noise' => 0, 'total' => 0];
     foreach ($islands as $stat) {
@@ -129,7 +130,9 @@ function render_pola_pulau_section($raw_data, $cluster_labels, $cluster_categori
                                     <td><span class="badge bg-success"><?= $stat['rendah'] ?></span></td>
                                     <td><span class="badge bg-secondary"><?= $stat['noise'] ?></span></td>
                                     <td>
-                                        <?php if ($dominan): ?>
+                                        <?php if ($dominan === 'campuran'): ?>
+                                            <span class="badge bg-dark">Campuran (Seri)</span>
+                                        <?php elseif ($dominan): ?>
                                             <span class="badge bg-<?= $color_map[$dominan] ?>">Mayoritas <?= ucfirst($dominan) ?></span>
                                         <?php else: ?>
                                             <span class="badge bg-secondary">Tidak ada dominasi</span>
@@ -222,7 +225,9 @@ function render_pola_pulau_section($raw_data, $cluster_labels, $cluster_categori
                             <?php foreach ($islands as $nama_pulau => $stat): if ($stat['total'] == 0) continue; $dominan = dominan_kategori_pulau($stat); ?>
                                 <li>
                                     <strong><?= htmlspecialchars($nama_pulau) ?></strong> (<?= $stat['total'] ?> provinsi):
-                                    <?php if ($dominan): ?>
+                                    <?php if ($dominan === 'campuran'): ?>
+                                        tidak menunjukkan dominasi tunggal karena terjadi seri antar klaster (lebih dari satu kategori dengan jumlah provinsi sama banyak).
+                                    <?php elseif ($dominan): ?>
                                         didominasi klaster <strong><?= ucfirst($dominan) ?></strong>, mencerminkan
                                         <?= deskripsi_kategori($dominan) ?>.
                                     <?php else: ?>
