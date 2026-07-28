@@ -373,7 +373,17 @@ try {
     if (!$update_result) {
         throw new Exception("Error updating history: " . mysqli_error($koneksi));
     }
-    
+
+    // Step 7: Simpan hasil per provinsi ke tbl_cluster_result
+    mysqli_query($koneksi, "DELETE FROM tbl_cluster_result WHERE history_id = '$history_id'");
+    foreach ($cluster_labels as $i => $label) {
+        $prov_name   = mysqli_real_escape_string($koneksi, $raw_data[$i]['provinsi']);
+        $cluster_val = ($label == -2) ? -1 : ($label + 1);
+        $kat_val     = ($label == -2) ? 'noise' : ($cluster_categories[$label] ?? 'rendah');
+        mysqli_query($koneksi, "INSERT INTO tbl_cluster_result (history_id, provinsi, cluster_id, kategori)
+                                VALUES ('$history_id', '$prov_name', '$cluster_val', '$kat_val')");
+    }
+
 } catch (Exception $e) {
     // Update status jika error (kalau history record sudah dibuat)
     if ($history_id !== null) {

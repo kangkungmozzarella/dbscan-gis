@@ -46,7 +46,12 @@ function compute_pola_pulau($raw_data, $cluster_labels, $cluster_categories) {
         $kategori = ($label == -2) ? 'noise' : ($cluster_categories[$label] ?? 'rendah');
         $islands[$pulau][$kategori]++;
         $islands[$pulau]['total']++;
-        $islands[$pulau]['provinsi'][] = ['nama' => $row['provinsi'], 'kategori' => $kategori];
+        $islands[$pulau]['provinsi'][] = [
+            'nama'     => $row['provinsi'],
+            'kategori' => $kategori,
+            'lat'      => $row['latitude'],
+            'lng'      => $row['longitude'],
+        ];
     }
     return $islands;
 }
@@ -156,24 +161,135 @@ function render_pola_pulau_section($raw_data, $cluster_labels, $cluster_categori
                     </div>
 
                     <!-- Detail Provinsi per Pulau -->
-                    <div class="accordion mb-4" id="accordionPulau<?= preg_replace('/[^0-9]/', '', $tahun) ?>">
-                        <?php $idx = 0; foreach ($islands as $nama_pulau => $stat): if ($stat['total'] == 0) continue; $idx++; $accId = 'pulau' . preg_replace('/[^0-9]/', '', $tahun) . '_' . $idx; ?>
+                    <?php
+                    $island_centers = [
+                        'Sumatera'             => ['lat' => -0.5,  'lng' => 102.0, 'zoom' => 5],
+                        'Jawa'                 => ['lat' => -7.3,  'lng' => 110.0, 'zoom' => 7],
+                        'Bali & Nusa Tenggara' => ['lat' => -8.6,  'lng' => 117.5, 'zoom' => 6],
+                        'Kalimantan'           => ['lat' =>  0.5,  'lng' => 114.0, 'zoom' => 5],
+                        'Sulawesi'             => ['lat' => -2.0,  'lng' => 121.5, 'zoom' => 5],
+                        'Maluku & Papua'       => ['lat' => -4.0,  'lng' => 133.0, 'zoom' => 5],
+                    ];
+                    $cluster_color_js = ['tinggi' => 'red', 'sedang' => 'orange', 'rendah' => 'green', 'noise' => '#0dcaf0'];
+                    $tahun_id = preg_replace('/[^0-9]/', '', $tahun);
+                    $maps_js = [];
+                    ?>
+                    <div class="accordion mb-4" id="accordionPulau<?= $tahun_id ?>">
+                        <?php $idx = 0; foreach ($islands as $nama_pulau => $stat): if ($stat['total'] == 0) continue; $idx++;
+                            $accId  = 'pulau' . $tahun_id . '_' . $idx;
+                            $mapId  = 'minimap_' . $tahun_id . '_' . $idx;
+                            $center = $island_centers[$nama_pulau] ?? ['lat' => -2.5, 'lng' => 118.0, 'zoom' => 4];
+
+                            // Kumpulkan data marker untuk JS
+                            $markers_js = [];
+                            foreach ($stat['provinsi'] as $p) {
+                                $markers_js[] = [
+                                    'lat'      => (float)$p['lat'],
+                                    'lng'      => (float)$p['lng'],
+                                    'nama'     => $p['nama'],
+                                    'kategori' => ucfirst($p['kategori']),
+                                    'color'    => $cluster_color_js[$p['kategori']] ?? 'gray',
+                                ];
+                            }
+                            $maps_js[] = ['id' => $mapId, 'accId' => $accId, 'center' => $center, 'markers' => $markers_js];
+                        ?>
                         <div class="accordion-item">
                             <h2 class="accordion-header">
                                 <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#<?= $accId ?>">
-                                    <?= htmlspecialchars($nama_pulau) ?> (<?= $stat['total'] ?> provinsi)
+                                    <strong><?= htmlspecialchars($nama_pulau) ?></strong>&nbsp;(<?= $stat['total'] ?> provinsi)
                                 </button>
                             </h2>
-                            <div id="<?= $accId ?>" class="accordion-collapse collapse">
+                            <div id="<?= $accId ?>" class="accordion-collapse collapse" data-bs-parent="#accordionPulau<?= $tahun_id ?>">
                                 <div class="accordion-body">
-                                    <?php foreach ($stat['provinsi'] as $p): ?>
-                                        <span class="badge bg-<?= $color_map[$p['kategori']] ?> me-2 mb-2"><?= htmlspecialchars($p['nama']) ?> - <?= ucfirst($p['kategori']) ?></span>
+
+                                    <!-- Mini Peta Pulau -->
+                                    <p class="fw-bold mb-1 text-muted" style="font-size:0.85rem;">Peta Sebaran Cluster – <?= htmlspecialchars($nama_pulau) ?></p>
+                                    <div id="<?= $mapId ?>" style="height:380px; border-radius:10px; border:1px solid #dee2e6;" class="mb-3"></div>
+
+                                    <!-- Legenda mini peta -->
+                                    <div class="d-flex flex-wrap gap-3 mb-3">
+                                        <?php foreach (['tinggi'=>'danger','sedang'=>'warning','rendah'=>'success','noise'=>'secondary'] as $kat=>$col): if ($stat[$kat] == 0) continue; ?>
+                                        <span><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:<?= $cluster_color_js[$kat] ?? '#0dcaf0' ?>;vertical-align:middle;"></span> <?= ucfirst($kat) ?></span>
+                                        <?php endforeach; ?>
+                                    </div>
+
+                                    <!-- Daftar per Kategori Cluster -->
+                                    <?php foreach (['tinggi'=>'danger','sedang'=>'warning','rendah'=>'success','noise'=>'secondary'] as $kat=>$col):
+                                        $list = array_filter($stat['provinsi'], fn($p) => $p['kategori'] === $kat);
+                                        if (empty($list)) continue; ?>
+                                    <div class="mb-2">
+                                        <div class="fw-bold mb-1">
+                                            <span class="badge bg-<?= $col ?>"><?= ucfirst($kat) ?></span>
+                                            <span class="text-muted" style="font-size:0.85rem;">(<?= count($list) ?> provinsi)</span>
+                                        </div>
+                                        <div class="ps-2">
+                                            <?php foreach ($list as $p): ?>
+                                                <span class="badge bg-<?= $col ?> bg-opacity-25 text-dark border border-<?= $col ?> me-1 mb-1"><?= htmlspecialchars($p['nama']) ?></span>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </div>
                                     <?php endforeach; ?>
+
                                 </div>
                             </div>
                         </div>
                         <?php endforeach; ?>
                     </div>
+
+                    <!-- JS: Inisialisasi mini peta per pulau -->
+                    <script>
+                    (function() {
+                        var miniMaps = <?php
+                            $out = [];
+                            foreach ($maps_js as $m) {
+                                $out[] = [
+                                    'id'      => $m['id'],
+                                    'accId'   => $m['accId'],
+                                    'lat'     => $m['center']['lat'],
+                                    'lng'     => $m['center']['lng'],
+                                    'zoom'    => $m['center']['zoom'],
+                                    'markers' => $m['markers'],
+                                ];
+                            }
+                            echo json_encode($out);
+                        ?>;
+
+                        var leafletMaps = {};
+
+                        function initMiniMap(cfg) {
+                            if (leafletMaps[cfg.id]) return;
+                            var m = L.map(cfg.id, {
+                                center: [cfg.lat, cfg.lng],
+                                zoom: cfg.zoom,
+                                dragging: false,
+                                zoomControl: false,
+                                scrollWheelZoom: false,
+                                doubleClickZoom: false,
+                                touchZoom: false,
+                            });
+                            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                                attribution: '&copy; OpenStreetMap'
+                            }).addTo(m);
+                            cfg.markers.forEach(function(mk) {
+                                L.circleMarker([mk.lat, mk.lng], {
+                                    color: 'white', weight: 1.5,
+                                    fillColor: mk.color, fillOpacity: 0.9, radius: 7
+                                }).bindTooltip('<b>' + mk.nama + '</b><br>' + mk.kategori, {sticky: true}).addTo(m);
+                            });
+                            leafletMaps[cfg.id] = m;
+                        }
+
+                        miniMaps.forEach(function(cfg) {
+                            var accEl = document.getElementById(cfg.accId);
+                            if (accEl) {
+                                accEl.addEventListener('shown.bs.collapse', function() {
+                                    initMiniMap(cfg);
+                                    if (leafletMaps[cfg.id]) leafletMaps[cfg.id].invalidateSize();
+                                });
+                            }
+                        });
+                    })();
+                    </script>
 
                     <!-- Ringkasan Nasional -->
                     <h6 class="fw-bold text-primary">Pola Keseluruhan Indonesia</h6>
@@ -211,6 +327,85 @@ function render_pola_pulau_section($raw_data, $cluster_labels, $cluster_categori
                             </div>
                         </div>
                     </div>
+
+                    <!-- Grafik Distribusi Cluster -->
+                    <?php
+                    $chart_id_bar   = 'chart_bar_'   . $tahun_id;
+                    $chart_id_donut = 'chart_donut_' . $tahun_id;
+
+                    $chart_islands  = [];
+                    $chart_tinggi   = [];
+                    $chart_sedang   = [];
+                    $chart_rendah   = [];
+                    $chart_noise    = [];
+                    foreach ($islands as $nama_pulau => $stat) {
+                        if ($stat['total'] == 0) continue;
+                        $chart_islands[] = $nama_pulau;
+                        $chart_tinggi[]  = $stat['tinggi'];
+                        $chart_sedang[]  = $stat['sedang'];
+                        $chart_rendah[]  = $stat['rendah'];
+                        $chart_noise[]   = $stat['noise'];
+                    }
+                    ?>
+                    <div class="row mb-4">
+                        <!-- Stacked Bar per Pulau -->
+                        <div class="col-lg-7 mb-3">
+                            <div class="card h-100">
+                                <div class="card-header bg-light">
+                                    <h6 class="fw-bold mb-0">Distribusi Cluster per Pulau – Tahun <?= htmlspecialchars($tahun) ?></h6>
+                                </div>
+                                <div class="card-body">
+                                    <div id="<?= $chart_id_bar ?>"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Donut Nasional -->
+                        <div class="col-lg-5 mb-3">
+                            <div class="card h-100">
+                                <div class="card-header bg-light">
+                                    <h6 class="fw-bold mb-0">Komposisi Cluster Nasional – Tahun <?= htmlspecialchars($tahun) ?></h6>
+                                </div>
+                                <div class="card-body d-flex align-items-center justify-content-center">
+                                    <div id="<?= $chart_id_donut ?>" style="width:100%;"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <script>
+                    window.addEventListener('load', function() {
+                        var COLORS = { tinggi:'#dc3545', sedang:'#ffc107', rendah:'#198754', noise:'#0dcaf0' };
+
+                        // Stacked Horizontal Bar
+                        new ApexCharts(document.getElementById('<?= $chart_id_bar ?>'), {
+                            chart: { type: 'bar', height: 320, stacked: true, toolbar: { show: false },
+                                     fontFamily: 'inherit' },
+                            plotOptions: { bar: { horizontal: true, borderRadius: 3, dataLabels: { total: { enabled: true, style: { fontSize: '12px', fontWeight: 600 } } } } },
+                            series: [
+                                { name: 'Tinggi', data: <?= json_encode($chart_tinggi) ?>, color: COLORS.tinggi },
+                                { name: 'Sedang', data: <?= json_encode($chart_sedang) ?>, color: COLORS.sedang },
+                                { name: 'Rendah', data: <?= json_encode($chart_rendah) ?>, color: COLORS.rendah },
+                                { name: 'Noise',  data: <?= json_encode($chart_noise)  ?>, color: COLORS.noise  },
+                            ],
+                            xaxis: { categories: <?= json_encode($chart_islands) ?>, labels: { formatter: function(v){ return parseInt(v) + ' prov'; } } },
+                            legend: { position: 'top' },
+                            tooltip: { y: { formatter: function(v){ return v + ' provinsi'; } } },
+                            grid: { borderColor: '#f1f1f1' },
+                            fill: { opacity: 1 },
+                        }).render();
+
+                        // Donut Nasional
+                        new ApexCharts(document.getElementById('<?= $chart_id_donut ?>'), {
+                            chart: { type: 'donut', height: 320, toolbar: { show: false }, fontFamily: 'inherit' },
+                            series: [<?= $total_nasional['tinggi'] ?>, <?= $total_nasional['sedang'] ?>, <?= $total_nasional['rendah'] ?>, <?= $total_nasional['noise'] ?>],
+                            labels: ['Cluster Tinggi', 'Cluster Sedang', 'Cluster Rendah', 'Noise'],
+                            colors: [COLORS.tinggi, COLORS.sedang, COLORS.rendah, COLORS.noise],
+                            legend: { position: 'bottom' },
+                            dataLabels: { formatter: function(val, opts) { return opts.w.globals.series[opts.seriesIndex] + ' prov (' + Math.round(val) + '%)'; } },
+                            tooltip: { y: { formatter: function(v){ return v + ' provinsi'; } } },
+                            plotOptions: { pie: { donut: { size: '65%', labels: { show: true, total: { show: true, label: 'Total', formatter: function(w){ return w.globals.seriesTotals.reduce(function(a,b){return a+b;},0) + ' prov'; } } } } } },
+                        }).render();
+                    });
+                    </script>
 
                     <div class="alert alert-info">
                         <h6 class="fw-bold"><i class="ti ti-notes"></i> Penjelasan Pola</h6>
