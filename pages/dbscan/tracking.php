@@ -19,11 +19,13 @@ while ($row = mysqli_fetch_assoc($history_result)) {
 }
 $years = array_keys($histories);
 
-// Ambil semua provinsi (urut)
-$prov_result = mysqli_query($koneksi, "SELECT DISTINCT provinsi FROM tbl_dataset ORDER BY provinsi ASC");
+// Ambil semua provinsi + koordinat (ambil 1 representatif per provinsi)
+$prov_result = mysqli_query($koneksi, "SELECT provinsi, AVG(latitude) as lat, AVG(longitude) as lng FROM tbl_dataset GROUP BY provinsi ORDER BY provinsi ASC");
 $all_provinces = [];
+$prov_coords   = [];
 while ($row = mysqli_fetch_assoc($prov_result)) {
-    $all_provinces[] = $row['provinsi'];
+    $all_provinces[]                 = $row['provinsi'];
+    $prov_coords[$row['provinsi']]   = ['lat' => (float)$row['lat'], 'lng' => (float)$row['lng']];
 }
 
 // Ambil semua hasil cluster per history
@@ -153,6 +155,31 @@ $kat_label  = ['tinggi' => 'Tinggi', 'sedang' => 'Sedang', 'rendah' => 'Rendah',
         </div>
     </div>
 
+    <!-- Peta Tracking -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-light d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <h6 class="fw-bold mb-0"><i class="ti ti-map-pin me-2"></i>Peta Sebaran Cluster per Tahun</h6>
+            <div class="d-flex gap-2 flex-wrap" id="yearBtnGroup">
+                <?php foreach ($years as $i => $y): ?>
+                <button class="btn btn-sm <?= $i === 0 ? 'btn-primary' : 'btn-outline-secondary' ?> year-btn"
+                        data-year="<?= $y ?>" onclick="switchYear(<?= $y ?>)"><?= $y ?></button>
+                <?php endforeach; ?>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <div id="trackingMap" style="height:420px; width:100%;"></div>
+        </div>
+        <div class="card-footer bg-light d-flex flex-wrap gap-3 align-items-center">
+            <span class="fw-bold small">Keterangan:</span>
+            <span><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#dc3545;vertical-align:middle;" class="me-1"></span>Tinggi</span>
+            <span><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#ffc107;vertical-align:middle;" class="me-1"></span>Sedang</span>
+            <span><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#198754;vertical-align:middle;" class="me-1"></span>Rendah</span>
+            <span><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#0dcaf0;vertical-align:middle;" class="me-1"></span>Noise</span>
+            <span><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#6c757d;vertical-align:middle;" class="me-1"></span>Belum ada data</span>
+            <span class="ms-auto text-muted small"><i class="ti ti-arrows-exchange me-1"></i>= berubah dari tahun sebelumnya</span>
+        </div>
+    </div>
+
     <!-- Tabel Matrix -->
     <div class="card border-0 shadow-sm mb-4">
         <div class="card-header bg-light">
@@ -268,7 +295,71 @@ $kat_label  = ['tinggi' => 'Tinggi', 'sedang' => 'Sedang', 'rendah' => 'Rendah',
 </div>
 
 <script>
+// Data matrix dari PHP
+var matrixData = <?= json_encode($matrix) ?>;
+var coordsData = <?= json_encode($prov_coords) ?>;
+var yearsData  = <?= json_encode($years) ?>;
+
+var katColor = { tinggi: '#dc3545', sedang: '#ffc107', rendah: '#198754', noise: '#0dcaf0' };
+var trackingMap, markersLayer;
+
+function initTrackingMap() {
+    trackingMap = L.map('trackingMap', { zoomControl: true, scrollWheelZoom: false }).setView([-2.5, 118], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors', maxZoom: 10
+    }).addTo(trackingMap);
+    markersLayer = L.layerGroup().addTo(trackingMap);
+
+    if (yearsData.length > 0) switchYear(yearsData[0]);
+}
+
+function switchYear(year) {
+    markersLayer.clearLayers();
+
+    var prevYear = null;
+    var yIdx = yearsData.indexOf(year);
+    if (yIdx > 0) prevYear = yearsData[yIdx - 1];
+
+    // Update tombol aktif
+    document.querySelectorAll('.year-btn').forEach(function(btn) {
+        var isActive = parseInt(btn.dataset.year) === year;
+        btn.className = 'btn btn-sm year-btn ' + (isActive ? 'btn-primary' : 'btn-outline-secondary');
+    });
+
+    Object.keys(coordsData).forEach(function(prov) {
+        var coord = coordsData[prov];
+        if (!coord || !coord.lat || !coord.lng) return;
+
+        var cell    = (matrixData[prov] && matrixData[prov][year]) ? matrixData[prov][year] : null;
+        var prevCell = (prevYear && matrixData[prov] && matrixData[prov][prevYear]) ? matrixData[prov][prevYear] : null;
+
+        var color   = cell ? (katColor[cell.kategori] || '#6c757d') : '#6c757d';
+        var changed = cell && prevCell && cell.kategori !== prevCell.kategori;
+
+        var marker = L.circleMarker([coord.lat, coord.lng], {
+            radius: 9,
+            fillColor: color,
+            color: changed ? '#fff' : color,
+            weight: changed ? 3 : 1,
+            opacity: 1,
+            fillOpacity: 0.85,
+        });
+
+        var kat    = cell ? (cell.kategori.charAt(0).toUpperCase() + cell.kategori.slice(1)) : '—';
+        var prevKat = prevCell ? (prevCell.kategori.charAt(0).toUpperCase() + prevCell.kategori.slice(1)) : null;
+        var changeInfo = changed ? '<br><span style="color:#ffc107;">⇄ Berubah dari ' + prevKat + ' (' + prevYear + ')</span>' : '';
+        if (!cell) changeInfo = '<br><span class="text-muted">Belum ada data untuk tahun ini</span>';
+
+        marker.bindTooltip('<b>' + prov + '</b><br>Tahun: ' + year + '<br>Kategori: <b>' + kat + '</b>' + changeInfo, {
+            permanent: false, direction: 'top', className: 'leaflet-tooltip'
+        });
+
+        markersLayer.addLayer(marker);
+    });
+}
+
 window.addEventListener('load', function () {
+    initTrackingMap();
     <?php if (count($years) >= 2):
         // Hitung jumlah per kategori per tahun
         $tren = ['tinggi' => [], 'sedang' => [], 'rendah' => [], 'noise' => []];
